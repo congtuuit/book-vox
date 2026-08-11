@@ -3,10 +3,12 @@ import { logger } from '@/lib/utils/logger';
 
 export class OpenAITTSProvider implements TTSProvider {
   private apiKey: string;
+  private model: string;
   private endpoint: string;
 
-  constructor() {
-    this.apiKey = process.env.TTS_API_KEY || '';
+  constructor(apiKey?: string, model?: string) {
+    this.apiKey = apiKey || process.env.TTS_API_KEY || '';
+    this.model = model || process.env.TTS_MODEL || 'tts-1';
     this.endpoint = 'https://api.openai.com/v1/audio/speech';
 
     if (!this.apiKey) {
@@ -21,7 +23,7 @@ export class OpenAITTSProvider implements TTSProvider {
 
     try {
       logger.info(
-        `Synthesizing text to speech using OpenAI: model tts-1, voice ${input.voice}, speed ${input.speed || 1.0}`,
+        `Synthesizing text to speech using OpenAI: model ${this.model}, voice ${input.voice}, speed ${input.speed || 1.0}`,
         'OpenAITTSProvider'
       );
 
@@ -32,7 +34,7 @@ export class OpenAITTSProvider implements TTSProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'tts-1',
+          model: this.model,
           input: input.text,
           voice: input.voice,
           response_format: 'mp3',

@@ -60,7 +60,7 @@ export class TTSService {
     try {
       logger.info(`Starting background TTS synthesis for chapter: ${chapterId}`, 'TTSService');
 
-      const provider = getTTSProvider();
+      const provider = await getTTSProvider(userId);
       const result = await provider.synthesize({
         text,
         language,
