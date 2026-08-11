@@ -1,0 +1,133 @@
+import { Book, IBookDocument } from '@/lib/db/models/book';
+import { connectDB } from '@/lib/db/mongoose';
+import { CreateBookInput, UpdateBookInput } from '@/lib/validation/schemas';
+import { logger } from '@/lib/utils/logger';
+
+export class BookService {
+  /**
+   * Create a new book
+   */
+  static async createBook(userId: string, data: CreateBookInput): Promise<IBookDocument> {
+    await connectDB();
+    try {
+      logger.info(`Creating book: ${data.title}`, 'BookService', { userId });
+      const book = new Book({
+        ...data,
+        userId,
+        status: 'DRAFT',
+        totalPages: 0,
+        totalChapters: 0,
+      });
+      return await book.save();
+    } catch (error) {
+      logger.error(`Failed to create book: ${data.title}`, error, 'BookService');
+      throw error;
+    }
+  }
+
+  /**
+   * Find a book by ID and verify ownership
+   */
+  static async getBookById(userId: string, bookId: string): Promise<IBookDocument | null> {
+    await connectDB();
+    try {
+      const book = await Book.findOne({ _id: bookId, userId });
+      if (!book) {
+        logger.warn(`Book not found or unauthorized access`, 'BookService', { bookId, userId });
+      }
+      return book;
+    } catch (error) {
+      logger.error(`Error finding book by ID: ${bookId}`, error, 'BookService');
+      throw error;
+    }
+  }
+
+  /**
+   * Get all books for a user (with search, filtering, and pagination)
+   */
+  static async getBooks(
+    userId: string,
+    options: {
+      search?: string;
+      status?: string;
+      page?: number;
+      limit?: number;
+    } = {}
+  ) {
+    await connectDB();
+    const { search, status, page = 1, limit = 20 } = options;
+    const skip = (page - 1) * limit;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const query: any = { userId };
+
+    if (status) {
+      query.status = status;
+    }
+
+    if (search) {
+      query.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { author: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    try {
+      const [items, total] = await Promise.all([
+        Book.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        Book.countDocuments(query),
+      ]);
+
+      return {
+        items,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
+    } catch (error) {
+      logger.error('Failed to get books', error, 'BookService', { userId });
+      throw error;
+    }
+  }
+
+  /**
+   * Update a book's metadata
+   */
+  static async updateBook(
+    userId: string,
+    bookId: string,
+    data: UpdateBookInput
+  ): Promise<IBookDocument | null> {
+    await connectDB();
+    try {
+      logger.info(`Updating book metadata: ${bookId}`, 'BookService', { userId, data });
+      const book = await Book.findOneAndUpdate(
+        { _id: bookId, userId },
+        { $set: data },
+        { new: true, runValidators: true }
+      );
+      return book;
+    } catch (error) {
+      logger.error(`Failed to update book: ${bookId}`, error, 'BookService');
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a book and its related records
+   * Note: Child dependencies like pages and chapters should be handled in a transaction
+   * or clean-up service.
+   */
+  static async deleteBook(userId: string, bookId: string): Promise<boolean> {
+    await connectDB();
+    try {
+      logger.info(`Deleting book: ${bookId}`, 'BookService', { userId });
+      const result = await Book.deleteOne({ _id: bookId, userId });
+      return result.deletedCount > 0;
+    } catch (error) {
+      logger.error(`Failed to delete book: ${bookId}`, error, 'BookService');
+      throw error;
+    }
+  }
+}
