@@ -23,6 +23,9 @@ import {
   X,
   ChevronLeft,
   ChevronDown,
+  FileText,
+  Save,
+  Headphones,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -102,6 +105,11 @@ function ScanContent() {
   const [chapterText, setChapterText] = useState('');
   const [selectedPagesForChapter, setSelectedPagesForChapter] = useState<string[]>([]);
   const [creatingChapter, setCreatingChapter] = useState(false);
+
+  // Quick View / Edit Page OCR Text states
+  const [previewPage, setPreviewPage] = useState<BookPage | null>(null);
+  const [previewText, setPreviewText] = useState('');
+  const [savingPreview, setSavingPreview] = useState(false);
 
   // Chapter Editing States
   const [editingChapter, setEditingChapter] = useState<Chapter | null>(null);
@@ -367,6 +375,40 @@ function ScanContent() {
     }
   };
 
+  // 8.5 Save preview text
+  const handleSavePreviewText = async () => {
+    if (!previewPage || !selectedBookId) return;
+
+    try {
+      setSavingPreview(true);
+      const res = await fetch(`/api/books/${selectedBookId}/pages/${previewPage._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ normalizedText: previewText }),
+      });
+
+      if (!res.ok) throw new Error('Failed to update page text');
+
+      toast.add({
+        title: 'Text updated',
+        description: `Page ${previewPage.pageNumber} text saved successfully.`,
+        type: 'success',
+      });
+
+      setPreviewPage((prev) => (prev ? { ...prev, normalizedText: previewText } : null));
+      queryClient.invalidateQueries({ queryKey: ['pages', selectedBookId] });
+    } catch (err: any) {
+      logger.error('Failed to update preview text', err, 'ScanPage');
+      toast.add({
+        title: 'Error',
+        description: err.message || 'Could not save page text.',
+        type: 'error',
+      });
+    } finally {
+      setSavingPreview(false);
+    }
+  };
+
   // 9. Sync chapter creation text when selected pages change
   useEffect(() => {
     if (selectedPagesForChapter.length === 0) {
@@ -505,6 +547,36 @@ function ScanContent() {
       toast.add({
         title: 'Error',
         description: err.message || 'Could not delete chapter.',
+        type: 'error',
+      });
+    }
+  };
+
+  // 12b. Generate Audio for Chapter
+  const handleGenerateAudio = async (chapterId: string, voice = 'alloy') => {
+    try {
+      const res = await fetch(`/api/books/${selectedBookId}/chapters/${chapterId}/audio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice }),
+      });
+
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: ['chapters', selectedBookId] });
+        toast.add({
+          title: 'Audio Generation Started',
+          description: 'Audiobook file is generating in the background.',
+          type: 'success',
+        });
+      } else {
+        const data = await res.json();
+        throw new Error(data.error || 'Failed to trigger audio generation');
+      }
+    } catch (err: any) {
+      logger.error('Failed to generate audio', err, 'ScanPage');
+      toast.add({
+        title: 'Audio Generation Error',
+        description: err.message || 'Failed to start audio generation.',
         type: 'error',
       });
     }
@@ -858,6 +930,25 @@ function ScanContent() {
                                 />
                               )}
                             </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 w-8 p-0"
+                              onClick={() => {
+                                setPreviewPage(page);
+                                setPreviewText(page.normalizedText || '');
+                              }}
+                              title="Quick View OCR Text"
+                            >
+                              <FileText
+                                className={cn(
+                                  'h-4 w-4',
+                                  page.normalizedText && page.normalizedText.trim().length > 0
+                                    ? 'text-primary font-bold'
+                                    : 'text-muted-foreground'
+                                )}
+                              />
+                            </Button>
                             <Link
                               href={`/books/${selectedBookId}/pages/${page._id}/edit`}
                               className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'h-8 w-8 p-0' })}
@@ -1112,6 +1203,35 @@ function ScanContent() {
                                       >
                                         <Trash2 className="h-3 w-3 mr-1" /> Delete
                                       </Button>
+
+                                      {chapter.audio?.status === 'GENERATING' ? (
+                                        <Button
+                                          size="xs"
+                                          variant="outline"
+                                          className="h-7 text-[11px]"
+                                          disabled
+                                        >
+                                          <RefreshCw className="h-3 w-3 mr-1 animate-spin" /> Generating...
+                                        </Button>
+                                      ) : chapter.audio?.status === 'READY' ? (
+                                        <Button
+                                          size="xs"
+                                          variant="outline"
+                                          className="h-7 text-[11px] text-green-600 hover:bg-green-50 hover:text-green-700 dark:text-green-400 dark:hover:bg-green-950/20"
+                                          onClick={() => router.push(`/player?bookId=${selectedBookId}&chapterId=${chapter._id}`)}
+                                        >
+                                          <Headphones className="h-3 w-3 mr-1" /> Listen
+                                        </Button>
+                                      ) : (
+                                        <Button
+                                          size="xs"
+                                          variant="outline"
+                                          className="h-7 text-[11px] text-primary hover:bg-primary/5"
+                                          onClick={() => handleGenerateAudio(chapter._id)}
+                                        >
+                                          <Sparkles className="h-3 w-3 mr-1" /> TTS
+                                        </Button>
+                                      )}
                                     </div>
                                     <div className="flex gap-1">
                                       <Button
@@ -1231,6 +1351,64 @@ function ScanContent() {
                 </Button>
               </DialogFooter>
             </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* DIALOG 3: Quick View / Edit Page OCR Text */}
+      {previewPage && (
+        <Dialog open={!!previewPage} onOpenChange={(open) => !open && setPreviewPage(null)}>
+          <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
+            <DialogHeader>
+              <DialogTitle>Page {previewPage.pageNumber} — OCR Text</DialogTitle>
+            </DialogHeader>
+
+            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-hidden min-h-0 py-2">
+              {/* Left: Page image */}
+              <div className="border rounded-lg bg-muted/20 overflow-hidden flex items-center justify-center h-[250px] md:h-full">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewPage.imageUrl}
+                  alt={`Page ${previewPage.pageNumber}`}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              {/* Right: OCR text editor */}
+              <div className="flex flex-col gap-2 h-[250px] md:h-full min-h-0">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  OCR Text
+                </label>
+                <Textarea
+                  value={previewText}
+                  onChange={(e) => setPreviewText(e.target.value)}
+                  placeholder="No OCR text available yet. You can type or edit text manually..."
+                  className="flex-1 resize-none font-mono text-sm leading-relaxed overflow-y-auto"
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                Close
+              </DialogClose>
+              <Button
+                onClick={handleSavePreviewText}
+                disabled={savingPreview || previewText === (previewPage.normalizedText || '')}
+              >
+                {savingPreview ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="mr-2 h-4 w-4" />
+                    Save Changes
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}

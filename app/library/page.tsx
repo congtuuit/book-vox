@@ -159,7 +159,7 @@ export default function LibraryPage() {
           className={
             viewMode === 'grid'
               ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4'
-              : 'space-y-4'
+              : 'space-y-2'
           }
         >
           {books.map((book) => (
@@ -171,6 +171,7 @@ export default function LibraryPage() {
               language={book.language}
               status={book.status}
               totalChapters={book.totalChapters}
+              variant={viewMode}
             />
           ))}
         </div>

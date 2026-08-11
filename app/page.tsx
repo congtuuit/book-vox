@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Plus, Library } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -26,26 +26,15 @@ function getGreeting() {
 }
 
 export default function HomePage() {
-  const [recentBooks, setRecentBooks] = useState<Book[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadBooks() {
-      try {
-        const res = await fetch('/api/books?limit=6');
-        if (res.ok) {
-          const data = await res.json();
-          setRecentBooks(data.data?.items || []);
-        }
-      } catch (error) {
-        console.error('Failed to load books:', error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadBooks();
-  }, []);
+  const { data: recentBooks = [], isLoading: loading } = useQuery<Book[]>({
+    queryKey: ['recentBooks'],
+    queryFn: async () => {
+      const res = await fetch('/api/books?limit=6');
+      if (!res.ok) throw new Error('Failed to load books');
+      const data = await res.json();
+      return data.data?.items || [];
+    },
+  });
 
   return (
     <div className="container max-w-6xl mx-auto px-4 py-6 space-y-8">

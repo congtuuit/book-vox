@@ -1,4 +1,5 @@
 import { TTSProvider } from './types';
+import { OpenAITTSProvider } from './openai';
 import { logger } from '@/lib/utils/logger';
 
 let ttsInstance: TTSProvider | null = null;
@@ -8,11 +9,16 @@ let ttsInstance: TTSProvider | null = null;
  */
 export function getTTSProvider(): TTSProvider {
   if (!ttsInstance) {
-    // TODO: Implement real TTS provider (OpenAI, ElevenLabs, etc.)
-    // For now, throw error if no provider is set
-    throw new Error(
-      'TTS provider not configured. Set TTS_PROVIDER and TTS_API_KEY in environment variables.'
-    );
+    const providerType = process.env.TTS_PROVIDER;
+
+    if (providerType === 'openai') {
+      logger.info('Initializing OpenAI TTS provider', 'TTS');
+      ttsInstance = new OpenAITTSProvider();
+    } else {
+      throw new Error(
+        `TTS provider '${providerType}' not configured or supported. Set TTS_PROVIDER=openai and TTS_API_KEY in environment variables.`
+      );
+    }
   }
   return ttsInstance;
 }

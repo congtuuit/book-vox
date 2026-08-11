@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Book as BookIcon, Play, Edit, Plus, RefreshCw, ChevronLeft, Headphones } from 'lucide-react';
+import { Book as BookIcon, Play, Edit, Plus, RefreshCw, ChevronLeft, Headphones, BookOpen } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -150,6 +150,21 @@ export default function BookDetailPage({ params }: { params: Promise<{ bookId: s
             >
               <Play className="mr-2 h-4 w-4 fill-current" />
               Listen Now
+            </Button>
+
+            <Button
+              variant="secondary"
+              className="flex-1 sm:flex-initial"
+              disabled={chapters.length === 0}
+              onClick={() => {
+                const firstChapter = chapters[0];
+                if (firstChapter) {
+                  router.push(`/books/${book._id}/read?chapterId=${firstChapter._id}`);
+                }
+              }}
+            >
+              <BookOpen className="mr-2 h-4 w-4" />
+              Read Now
             </Button>
 
             <Link href={`/books/${book._id}/edit`} className={buttonVariants({ variant: 'outline' })}>
