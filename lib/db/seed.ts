@@ -18,11 +18,11 @@ export async function seedDemoUser() {
       logger.info('Demo user already exists in database', 'DB Seed');
 
       // Ensure subscription exists
-      const existingSub = await Subscription.findOne({ userId: existingUser._id });
+      const existingSub = await Subscription.findOne({ userId: existingUser._id.toString() });
       if (!existingSub) {
         logger.info('Creating default FREE subscription for existing demo user', 'DB Seed');
         await new Subscription({
-          userId: existingUser._id,
+          userId: existingUser._id.toString(),
           planId: 'FREE',
           status: 'ACTIVE',
           startedAt: new Date(),
@@ -43,7 +43,7 @@ export async function seedDemoUser() {
 
     // Create Subscription
     const subscription = new Subscription({
-      userId: user._id,
+      userId: user._id.toString(),
       planId: 'FREE',
       status: 'ACTIVE',
       startedAt: new Date(),

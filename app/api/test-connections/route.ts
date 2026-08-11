@@ -80,7 +80,7 @@ export async function GET() {
   // Test OCR
   try {
     const ocr = getOCRProvider();
-    const isAvailable = ocr.isAvailable();
+    const isAvailable = await ocr.isAvailable();
 
     results.ocr.success = isAvailable;
     results.ocr.message = isAvailable
