@@ -68,7 +68,7 @@ const BookSchema = new Schema<IBookDocument>(
 );
 
 BookSchema.index({ userId: 1, createdAt: -1 });
-BookSchema.index({ userId: 1, title: 'text' });
+BookSchema.index({ userId: 1, title: 'text' }, { language_override: 'none' });
 
 export const Book: Model<IBookDocument> =
   mongoose.models.Book || mongoose.model<IBookDocument>('Book', BookSchema);

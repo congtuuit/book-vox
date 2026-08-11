@@ -43,7 +43,10 @@ export class OCRSpaceProvider implements OCRProvider {
       formData.append('isOverlayRequired', 'false');
       formData.append('detectOrientation', 'true');
       formData.append('scale', 'true');
-      formData.append('OCREngine', '2'); // Engine 2 supports more languages
+
+      // Engine 2 supports Vietnamese (vnm) and is faster/more accurate
+      const ocrEngine = '2';
+      formData.append('OCREngine', ocrEngine);
 
       if (input.imageUrl) {
         formData.append('url', input.imageUrl);
@@ -117,7 +120,7 @@ export class OCRSpaceProvider implements OCRProvider {
   private mapLanguage(lang: string): string {
     const langMap: Record<string, string> = {
       en: 'eng',
-      vi: 'vie',
+      vi: 'vnm',
       auto: 'eng', // Default to English for auto-detect
     };
     return langMap[lang] || 'eng';

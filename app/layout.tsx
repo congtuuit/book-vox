@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { BottomNav } from '@/components/navigation/bottom-nav';
+import { Toaster } from '@/components/ui/toast';
+import { QueryProvider } from '@/components/providers/query-provider';
 import './globals.css';
 
 const geistSans = Geist({
@@ -44,10 +46,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <TooltipProvider>
-          <main className="flex-1 pb-16">{children}</main>
-          <BottomNav />
-        </TooltipProvider>
+        <QueryProvider>
+          <TooltipProvider>
+            <main className="flex-1 pb-16">{children}</main>
+            <BottomNav />
+            <Toaster />
+          </TooltipProvider>
+        </QueryProvider>
       </body>
     </html>
   );

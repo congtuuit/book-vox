@@ -1,7 +1,11 @@
 import { Book, IBookDocument } from '@/lib/db/models/book';
+import { BookPage } from '@/lib/db/models/book-page';
+import { Chapter } from '@/lib/db/models/chapter';
+import { PlaybackProgress } from '@/lib/db/models/playback-progress';
 import { connectDB } from '@/lib/db/mongoose';
 import { CreateBookInput, UpdateBookInput } from '@/lib/validation/schemas';
 import { logger } from '@/lib/utils/logger';
+import { getStorageProvider } from '@/lib/storage/provider';
 
 export class BookService {
   /**
@@ -115,14 +119,60 @@ export class BookService {
   }
 
   /**
-   * Delete a book and its related records
-   * Note: Child dependencies like pages and chapters should be handled in a transaction
-   * or clean-up service.
+   * Delete a book and its related records (pages, chapters, progress, and storage files)
    */
   static async deleteBook(userId: string, bookId: string): Promise<boolean> {
     await connectDB();
     try {
       logger.info(`Deleting book: ${bookId}`, 'BookService', { userId });
+
+      // 1. Verify book existence and user ownership first
+      const book = await Book.findOne({ _id: bookId, userId });
+      if (!book) {
+        logger.warn(`Book not found or unauthorized deletion attempt`, 'BookService', { bookId, userId });
+        return false;
+      }
+
+      const storage = getStorageProvider();
+
+      // 2. Delete book cover from storage if exists
+      if (book.coverStorageKey) {
+        try {
+          await storage.delete(book.coverStorageKey);
+        } catch (storageErr) {
+          logger.error(`Failed to delete book cover storage for book: ${bookId}`, storageErr, 'BookService');
+        }
+      }
+
+      // 3. Find and delete all page images from storage
+      const pages = await BookPage.find({ bookId });
+      for (const page of pages) {
+        if (page.imageStorageKey) {
+          try {
+            await storage.delete(page.imageStorageKey);
+          } catch (storageErr) {
+            logger.error(`Failed to delete page storage: ${page.imageStorageKey}`, storageErr, 'BookService');
+          }
+        }
+      }
+
+      // 4. Find and delete all chapter audio files from storage
+      const chapters = await Chapter.find({ bookId });
+      for (const chapter of chapters) {
+        if (chapter.audio?.storageKey) {
+          try {
+            await storage.delete(chapter.audio.storageKey);
+          } catch (storageErr) {
+            logger.error(`Failed to delete chapter audio storage: ${chapter.audio.storageKey}`, storageErr, 'BookService');
+          }
+        }
+      }
+
+      // 5. Delete DB records
+      await BookPage.deleteMany({ bookId });
+      await Chapter.deleteMany({ bookId });
+      await PlaybackProgress.deleteMany({ bookId });
+
       const result = await Book.deleteOne({ _id: bookId, userId });
       return result.deletedCount > 0;
     } catch (error) {

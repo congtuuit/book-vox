@@ -192,4 +192,121 @@ export class ChapterService {
       throw error;
     }
   }
+
+  /**
+   * Reorder chapters in a book
+   * Updates chapterNumber field for each chapter ID based on the input order
+   */
+  static async reorderChapters(
+    userId: string,
+    bookId: string,
+    orderedChapterIds: string[]
+  ): Promise<boolean> {
+    await connectDB();
+    try {
+      // 1. Verify book ownership
+      const book = await Book.findOne({ _id: bookId, userId });
+      if (!book) {
+        throw new Error('Book not found or unauthorized');
+      }
+
+      logger.info(`Reordering chapters for book: ${bookId}`, 'ChapterService', {
+        chapterCount: orderedChapterIds.length,
+      });
+
+      // 2. Perform bulk update for chapter numbers
+      const bulkOps = orderedChapterIds.map((id, index) => ({
+        updateOne: {
+          filter: { _id: id, bookId },
+          update: { $set: { chapterNumber: index + 1 } },
+        },
+      }));
+
+      if (bulkOps.length > 0) {
+        await Chapter.bulkWrite(bulkOps);
+      }
+
+      return true;
+    } catch (error) {
+      logger.error(`Failed to reorder chapters for book: ${bookId}`, error, 'ChapterService');
+      throw error;
+    }
+  }
+
+  /**
+   * Merge multiple chapters into a single chapter
+   */
+  static async mergeChapters(
+    userId: string,
+    bookId: string,
+    chapterIds: string[],
+    newTitle: string
+  ): Promise<IChapterDocument> {
+    await connectDB();
+
+    if (chapterIds.length < 2) {
+      throw new Error('At least two chapters are required to merge');
+    }
+
+    // 1. Verify book ownership
+    const book = await Book.findOne({ _id: bookId, userId });
+    if (!book) {
+      throw new Error('Book not found or unauthorized');
+    }
+
+    try {
+      logger.info(`Merging chapters for book: ${bookId}`, 'ChapterService', {
+        mergeCount: chapterIds.length,
+      });
+
+      // 2. Fetch all chapters to be merged
+      const chapters = await Chapter.find({ _id: { $in: chapterIds }, bookId });
+      if (chapters.length !== chapterIds.length) {
+        throw new Error('Some chapters were not found or do not belong to this book');
+      }
+
+      // Order chapters according to the order of IDs in the input array
+      const idToChapterMap = new Map(chapters.map(c => [c._id.toString(), c]));
+      const orderedChapters = chapterIds.map(id => idToChapterMap.get(id)).filter(Boolean) as IChapterDocument[];
+
+      // 3. Combine text
+      const combinedText = orderedChapters.map(c => c.text).join('\n\n');
+
+      // 4. Update the first chapter
+      const targetChapter = orderedChapters[0];
+      targetChapter.title = newTitle;
+      targetChapter.text = combinedText;
+      targetChapter.audio = { status: 'NONE' }; // Reset audio
+      await targetChapter.save();
+
+      // 5. Delete the other chapters
+      const otherChapterIds = chapterIds.slice(1);
+      await Chapter.deleteMany({ _id: { $in: otherChapterIds }, bookId });
+
+      // 6. Recalculate chapterNumbers for all chapters in the book to ensure they are contiguous
+      const remainingChapters = await Chapter.find({ bookId }).sort({ chapterNumber: 1 });
+      const bulkOps = remainingChapters.map((ch, index) => ({
+        updateOne: {
+          filter: { _id: ch._id },
+          update: { $set: { chapterNumber: index + 1 } },
+        },
+      }));
+
+      if (bulkOps.length > 0) {
+        await Chapter.bulkWrite(bulkOps);
+      }
+
+      // 7. Update book's totalChapters
+      const totalChapters = await Chapter.countDocuments({ bookId });
+      book.totalChapters = totalChapters;
+      await book.save();
+
+      // Return the updated target chapter
+      const updatedTarget = await Chapter.findById(targetChapter._id);
+      return updatedTarget!;
+    } catch (error) {
+      logger.error(`Failed to merge chapters for book: ${bookId}`, error, 'ChapterService');
+      throw error;
+    }
+  }
 }
