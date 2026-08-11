@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PageService } from '@/lib/pages/service';
+import { OCRService } from '@/lib/ocr/service';
 import { getCurrentUserId } from '@/lib/auth/demo-user';
 import { logger } from '@/lib/utils/logger';
 
@@ -47,6 +48,11 @@ export async function POST(
     const mimeType = file.type || 'image/png';
 
     const page = await PageService.createPage(userId, bookId, buffer, mimeType);
+
+    // Trigger OCR in the background (no await)
+    OCRService.processPageOCR(userId, bookId, page._id.toString()).catch((err) => {
+      logger.error(`Background OCR failed for page ${page._id}`, err, 'API:Pages:POST');
+    });
 
     return NextResponse.json({ success: true, data: page }, { status: 201 });
   } catch (error: any) {

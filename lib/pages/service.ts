@@ -210,4 +210,35 @@ export class PageService {
       throw error;
     }
   }
+
+  /**
+   * Update the text (normalizedText) of a page
+   */
+  static async updatePageText(
+    userId: string,
+    bookId: string,
+    pageId: string,
+    text: string
+  ): Promise<IBookPageDocument | null> {
+    await connectDB();
+    try {
+      // 1. Verify book ownership
+      const book = await Book.findOne({ _id: bookId, userId });
+      if (!book) {
+        throw new Error('Book not found or unauthorized access');
+      }
+
+      // 2. Update page text
+      const page = await BookPage.findOneAndUpdate(
+        { _id: pageId, bookId },
+        { $set: { normalizedText: text } },
+        { new: true }
+      );
+
+      return page;
+    } catch (error) {
+      logger.error(`Failed to update text for page: ${pageId}`, error, 'PageService');
+      throw error;
+    }
+  }
 }
