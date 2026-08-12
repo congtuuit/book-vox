@@ -2,9 +2,9 @@ import mongoose, { Schema, Document, Model } from 'mongoose';
 
 export interface ITTSConfigDocument extends Document {
   userId: string;
-  provider: 'openai' | 'gemini';
+  provider: 'openai' | 'gemini' | 'edge';
   ttsModel: string;
-  apiKey: string;
+  apiKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,7 +19,7 @@ const TTSConfigSchema = new Schema<ITTSConfigDocument>(
     },
     provider: {
       type: String,
-      enum: ['openai', 'gemini'],
+      enum: ['openai', 'gemini', 'edge'],
       required: true,
     },
     ttsModel: {
@@ -29,7 +29,7 @@ const TTSConfigSchema = new Schema<ITTSConfigDocument>(
     },
     apiKey: {
       type: String,
-      required: true,
+      required: false,
       trim: true,
     },
   },

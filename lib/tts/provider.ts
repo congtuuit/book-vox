@@ -1,6 +1,7 @@
 import { TTSProvider } from './types';
 import { OpenAITTSProvider } from './openai';
 import { GeminiTTSProvider } from './gemini';
+import { EdgeTTSProvider } from './edge';
 import { connectDB } from '@/lib/db/mongoose';
 import { TTSConfig } from '@/lib/db/models/tts-config';
 import { logger } from '@/lib/utils/logger';
@@ -21,7 +22,7 @@ export async function getTTSProvider(userId: string): Promise<TTSProvider> {
     await connectDB();
     const dbConfig = await TTSConfig.findOne({ userId });
 
-    if (dbConfig && dbConfig.provider && dbConfig.apiKey) {
+    if (dbConfig && dbConfig.provider && (dbConfig.provider === 'edge' || dbConfig.apiKey)) {
       logger.info(`Initializing TTS provider from database configuration for user: ${userId}`, 'TTS', {
         provider: dbConfig.provider,
         model: dbConfig.ttsModel,
@@ -31,6 +32,8 @@ export async function getTTSProvider(userId: string): Promise<TTSProvider> {
         return new OpenAITTSProvider(dbConfig.apiKey, dbConfig.ttsModel);
       } else if (dbConfig.provider === 'gemini') {
         return new GeminiTTSProvider(dbConfig.apiKey, dbConfig.ttsModel);
+      } else if (dbConfig.provider === 'edge') {
+        return new EdgeTTSProvider(dbConfig.ttsModel);
       }
     }
   } catch (dbErr) {
@@ -50,6 +53,8 @@ export async function getTTSProvider(userId: string): Promise<TTSProvider> {
     return new OpenAITTSProvider(apiKey, model);
   } else if (providerType === 'gemini') {
     return new GeminiTTSProvider(apiKey, model);
+  } else if (providerType === 'edge') {
+    return new EdgeTTSProvider(model);
   } else {
     throw new Error(
       `TTS provider '${providerType}' not configured or supported. Please configure TTS settings in settings page or environment variables.`

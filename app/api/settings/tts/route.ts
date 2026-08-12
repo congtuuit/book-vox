@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (provider !== 'openai' && provider !== 'gemini') {
+    if (provider !== 'openai' && provider !== 'gemini' && provider !== 'edge') {
       return NextResponse.json(
         { success: false, error: 'Invalid provider' },
         { status: 400 }
@@ -53,16 +53,20 @@ export async function POST(request: NextRequest) {
 
     // Determine the final API key (if empty and pre-existing config exists, keep old key)
     let finalApiKey = apiKey;
-    if (!finalApiKey) {
-      const existingConfig = await TTSConfig.findOne({ userId });
-      if (existingConfig && existingConfig.apiKey) {
-        finalApiKey = existingConfig.apiKey;
-      } else {
-        return NextResponse.json(
-          { success: false, error: 'API key is required for initial configuration' },
-          { status: 400 }
-        );
+    if (provider !== 'edge') {
+      if (!finalApiKey) {
+        const existingConfig = await TTSConfig.findOne({ userId });
+        if (existingConfig && existingConfig.apiKey) {
+          finalApiKey = existingConfig.apiKey;
+        } else {
+          return NextResponse.json(
+            { success: false, error: 'API key is required for initial configuration' },
+            { status: 400 }
+          );
+        }
       }
+    } else {
+      finalApiKey = apiKey || '';
     }
 
     const config = await TTSConfig.findOneAndUpdate(

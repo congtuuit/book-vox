@@ -42,7 +42,7 @@ async function getActiveConfig() {
     const dbConfig = await mongoose.connection.db.collection('ttsconfigs').findOne({ userId: 'demo-user-001' });
     await mongoose.disconnect();
 
-    if (dbConfig && dbConfig.provider && dbConfig.apiKey) {
+    if (dbConfig && dbConfig.provider && (dbConfig.provider === 'edge' || dbConfig.apiKey)) {
       console.log('Found custom database configuration!');
       return {
         provider: dbConfig.provider,
@@ -68,8 +68,9 @@ function getEnvConfig() {
 
 async function runTest() {
   const config = await getActiveConfig();
+  const isEdge = config.provider === 'edge';
 
-  if (!config.apiKey) {
+  if (!isEdge && !config.apiKey) {
     console.error('❌ Error: API Key is not set in database or .env file!');
     process.exit(1);
   }
@@ -78,19 +79,55 @@ async function runTest() {
   const isGemini = config.provider === 'gemini';
 
   // Set default models and voices
-  const model = config.model || (isGemini ? 'gemini-2.5-flash-preview-tts' : 'tts-1');
-  const voice = isGemini ? 'Kore' : 'alloy';
+  let model = config.model;
+  let voice = 'alloy';
+
+  if (isGemini) {
+    model = model || 'gemini-2.5-flash-preview-tts';
+    voice = 'Kore';
+  } else if (isEdge) {
+    model = model || 'default';
+    voice = 'vi-VN-HoaiMyNeural';
+  } else {
+    model = model || 'tts-1';
+    voice = 'alloy';
+  }
 
   console.log('\n--- Active TTS Provider Configuration ---');
   console.log(`Provider: ${config.provider.toUpperCase()}`);
   console.log(`Model:    ${model}`);
   console.log(`Voice:    ${voice}`);
-  console.log(`API Key:  ${config.apiKey.substring(0, 8)}...`);
+  if (!isEdge) {
+    console.log(`API Key:  ${config.apiKey.substring(0, 8)}...`);
+  } else {
+    console.log(`API Key:  Not required for Edge TTS`);
+  }
 
   if (isGemini) {
     await runGeminiTTS(config.apiKey, model, voice, text);
+  } else if (isEdge) {
+    await runEdgeTTS(model, voice, text);
   } else {
     await runOpenAITTS(config.apiKey, model, voice, text);
+  }
+}
+
+async function runEdgeTTS(model, voice, text) {
+  try {
+    console.log('Initializing EdgeTTS client...');
+    const { EdgeTTS } = require('node-edge-tts');
+    const tts = new EdgeTTS({
+      voice: voice,
+      lang: 'vi-VN'
+    });
+
+    const outputPath = path.join(__dirname, 'test-preview-current.mp3');
+    console.log('Sending request to Edge TTS WebSocket and writing file...');
+    await tts.ttsPromise(text, outputPath);
+
+    console.log(`\n✅ Success! Saved MP3 audio file to: ${outputPath}`);
+  } catch (err) {
+    console.error('❌ Edge TTS synthesis failed:', err.message);
   }
 }
 

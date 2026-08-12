@@ -12,7 +12,7 @@ import { toast } from '@/components/ui/toast';
 import { Loader2, Sliders, RefreshCw, Key, Database, Globe } from 'lucide-react';
 
 interface TTSConfigData {
-  provider: 'openai' | 'gemini';
+  provider: 'openai' | 'gemini' | 'edge';
   model: string;
   hasApiKey: boolean;
 }
@@ -24,7 +24,7 @@ export default function SettingsPage() {
   const [resetting, setResetting] = React.useState(false);
 
   // Form states
-  const [provider, setProvider] = React.useState<'openai' | 'gemini'>('openai');
+  const [provider, setProvider] = React.useState<'openai' | 'gemini' | 'edge'>('openai');
   const [model, setModel] = React.useState('tts-1');
   const [apiKey, setApiKey] = React.useState('');
 
@@ -55,12 +55,14 @@ export default function SettingsPage() {
   }, []);
 
   // Update default model when provider changes
-  const handleProviderChange = (val: 'openai' | 'gemini') => {
+  const handleProviderChange = (val: 'openai' | 'gemini' | 'edge') => {
     setProvider(val);
     if (val === 'openai') {
       setModel('tts-1');
     } else if (val === 'gemini') {
       setModel('gemini-2.5-flash-preview-tts');
+    } else if (val === 'edge') {
+      setModel('default');
     }
   };
 
@@ -200,13 +202,14 @@ export default function SettingsPage() {
               {/* Provider Selection */}
               <div className="space-y-2">
                 <label className="text-sm font-medium">TTS Provider</label>
-                <Select value={provider} onValueChange={(val) => handleProviderChange(val as 'openai' | 'gemini')}>
+                <Select value={provider} onValueChange={(val) => handleProviderChange(val as 'openai' | 'gemini' | 'edge')}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select TTS Provider" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="openai">OpenAI TTS</SelectItem>
                     <SelectItem value="gemini">Gemini 2.5 TTS (Google)</SelectItem>
+                    <SelectItem value="edge">Edge TTS (Free, Unlimited)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -217,27 +220,37 @@ export default function SettingsPage() {
                 <Input
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  placeholder={provider === 'openai' ? 'tts-1' : 'gemini-2.5-flash-preview-tts'}
+                  placeholder={
+                    provider === 'openai'
+                      ? 'tts-1'
+                      : provider === 'gemini'
+                      ? 'gemini-2.5-flash-preview-tts'
+                      : 'default'
+                  }
                   required
                 />
                 <p className="text-[11px] text-muted-foreground">
                   {provider === 'openai'
                     ? 'Recommended: tts-1 (fast) or tts-1-hd (high quality)'
-                    : 'Recommended: gemini-2.5-flash-preview-tts'}
+                    : provider === 'gemini'
+                    ? 'Recommended: gemini-2.5-flash-preview-tts'
+                    : 'Recommended: default (Edge online voices)'}
                 </p>
               </div>
 
               {/* API Key */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium">API Key</label>
-                <Input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={config?.hasApiKey ? '•••••••••••••••• (Saved)' : 'Enter your provider API Key'}
-                  required={!config?.hasApiKey}
-                />
-              </div>
+              {provider !== 'edge' && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">API Key</label>
+                  <Input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={config?.hasApiKey ? '•••••••••••••••• (Saved)' : 'Enter your provider API Key'}
+                    required={!config?.hasApiKey}
+                  />
+                </div>
+              )}
 
               <div className="flex gap-3 pt-2">
                 <Button type="submit" className="flex-1" disabled={saving}>
