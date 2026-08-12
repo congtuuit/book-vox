@@ -20,6 +20,7 @@ import {
   X,
   Music,
   Check,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Slider } from '@/components/ui/slider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { toast } from '@/components/ui/toast';
 
 interface Book {
   _id: string;
@@ -81,6 +83,9 @@ function PlayerContent() {
   const [voices, setVoices] = React.useState<Voice[]>([]);
   const [selectedVoice, setSelectedVoice] = React.useState('alloy');
   const [isGeneratingAudio, setIsGeneratingAudio] = React.useState(false);
+  const [previewingVoice, setPreviewingVoice] = React.useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = React.useState<string | null>(null);
+  const previewAudioRef = React.useRef<HTMLAudioElement | null>(null);
 
   // Playback Progress saving Ref
   const lastSavedTimeRef = React.useRef<number>(0);
@@ -162,6 +167,23 @@ function PlayerContent() {
       setSelectedVoice(activeChapter.audio.voice);
     }
   }, [bookId, currentChapter]);
+
+  // Auto-validate selected voice against available voices (e.g. after provider switch)
+  React.useEffect(() => {
+    if (voices.length > 0 && !voices.some((v) => v.id === selectedVoice)) {
+      setSelectedVoice(voices[0].id);
+    }
+  }, [voices, selectedVoice]);
+
+  // Cleanup preview audio on unmount
+  React.useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+    };
+  }, []);
 
   // 3. Keep audio element synchronized with speed, volume, mute
   React.useEffect(() => {
@@ -385,6 +407,95 @@ function PlayerContent() {
     }
   };
 
+  // Voice Preview — play a short TTS sample for a given voice
+  const playVoicePreview = (voiceId: string) => {
+    // Toggle off if already previewing or loading this voice
+    if (previewingVoice === voiceId || loadingPreview === voiceId) {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+      setPreviewingVoice(null);
+      setLoadingPreview(null);
+      return;
+    }
+
+    // Stop any existing preview
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+
+    // Pause main playback if playing
+    if (isPlaying && audioRef.current) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+
+    setLoadingPreview(voiceId);
+
+    fetch(`/api/tts/preview?voice=${encodeURIComponent(voiceId)}&lang=${book?.language || 'en'}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          try {
+            const errData = await res.json();
+            throw new Error(errData.error || `HTTP ${res.status}`);
+          } catch {
+            throw new Error(`Failed to generate voice preview (HTTP ${res.status})`);
+          }
+        }
+        return res.blob();
+      })
+      .then((blob) => {
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        previewAudioRef.current = audio;
+
+        audio.onplaying = () => {
+          setLoadingPreview(null);
+          setPreviewingVoice(voiceId);
+        };
+
+        audio.onended = () => {
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        };
+
+        audio.onerror = () => {
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+          toast.add({
+            title: 'Error',
+            description: 'Failed to play the audio stream. Please try again.',
+            type: 'error',
+          });
+        };
+
+        audio.play().catch((err) => {
+          console.error('Failed to play preview:', err);
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        });
+      })
+      .catch((err) => {
+        console.error('Failed to load voice preview:', err);
+        setPreviewingVoice(null);
+        setLoadingPreview(null);
+        previewAudioRef.current = null;
+        toast.add({
+          title: 'TTS Provider Error',
+          description: err.message || 'Failed to play voice preview. Please check your network or TTS configuration.',
+          type: 'error',
+        });
+      });
+  };
+
   // Formats seconds into MM:SS format
   const formatTime = (time: number) => {
     if (isNaN(time)) return '0:00';
@@ -507,6 +618,21 @@ function PlayerContent() {
                         </option>
                       ))}
                     </select>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="px-2 w-9 h-9 flex items-center justify-center"
+                      onClick={() => playVoicePreview(selectedVoice)}
+                      title="Preview voice"
+                    >
+                      {loadingPreview === selectedVoice ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      ) : previewingVoice === selectedVoice ? (
+                        <Volume2 className="h-4 w-4 animate-pulse text-primary" />
+                      ) : (
+                        <Play className="h-4 w-4" />
+                      )}
+                    </Button>
                     <Button size="sm" onClick={triggerAudioGeneration}>
                       Generate Audio
                     </Button>
@@ -760,16 +886,35 @@ function PlayerContent() {
             <div className="grid grid-cols-2 gap-2">
               {voices.map((voice) => {
                 const isSelected = selectedVoice === voice.id;
+                const isPreviewing = previewingVoice === voice.id;
                 return (
                   <Button
                     key={voice.id}
                     variant={isSelected ? "default" : "outline"}
                     size="sm"
-                    className="justify-between text-xs font-medium"
+                    className="justify-between text-xs font-medium pr-1.5 pl-3 relative"
                     onClick={() => setSelectedVoice(voice.id)}
                   >
-                    <span>{voice.name}</span>
-                    {isSelected && <Check className="h-3 w-3 ml-1" />}
+                    <span className="truncate mr-1 max-w-[100px]">{voice.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      {isSelected && <Check className="h-3.5 w-3.5" />}
+                      <span
+                        className="p-1 hover:bg-black/10 dark:hover:bg-white/10 rounded transition-colors cursor-pointer flex items-center justify-center min-w-[22px] min-h-[22px]"
+                        onClick={(e) => {
+                          e.stopPropagation(); // Prevent selecting the voice when clicking preview
+                          playVoicePreview(voice.id);
+                        }}
+                        title="Preview voice"
+                      >
+                        {loadingPreview === voice.id ? (
+                          <Loader2 className="h-3.5 w-3.5 text-primary animate-spin" />
+                        ) : isPreviewing ? (
+                          <Volume2 className="h-3.5 w-3.5 text-primary animate-pulse" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 opacity-60 hover:opacity-100" />
+                        )}
+                      </span>
+                    </div>
                   </Button>
                 );
               })}

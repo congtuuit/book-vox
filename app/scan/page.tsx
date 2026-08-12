@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState, useTransition } from 'react';
+import { Suspense, useEffect, useState, useRef, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -26,6 +26,8 @@ import {
   FileText,
   Save,
   Headphones,
+  Play,
+  Volume2,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -123,6 +125,14 @@ function ScanContent() {
   const [mergedTitle, setMergedTitle] = useState('');
   const [mergingChapters, setMergingChapters] = useState(false);
 
+  // TTS Voice & Preview Dialog States
+  const [ttsChapterId, setTtsChapterId] = useState<string | null>(null);
+  const [voices, setVoices] = useState<Array<{ id: string; name: string; gender: string }>>([]);
+  const [selectedVoice, setSelectedVoice] = useState<string>('');
+  const [previewingVoice, setPreviewingVoice] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
   // Update URL search parameters when tab changes
   const handleTabChange = (val: string) => {
     setActiveTab(val);
@@ -152,6 +162,118 @@ function ScanContent() {
   });
 
   const currentBook = books.find((b) => b._id === selectedBookId) || null;
+
+  // Load voices for current book language
+  useEffect(() => {
+    async function loadVoices() {
+      if (!currentBook) return;
+      try {
+        const lang = currentBook.language || 'vi';
+        const res = await fetch(`/api/tts/voices?lang=${lang}`);
+        if (res.ok) {
+          const result = await res.json();
+          const voiceList = result.data || [];
+          setVoices(voiceList);
+          if (voiceList.length > 0) {
+            setSelectedVoice(voiceList[0].id);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load TTS voices', err);
+      }
+    }
+    loadVoices();
+  }, [currentBook]);
+
+  // Cleanup preview audio on unmount
+  useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  const playVoicePreview = (voiceId: string) => {
+    if (previewingVoice === voiceId || loadingPreview === voiceId) {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+      setPreviewingVoice(null);
+      setLoadingPreview(null);
+      return;
+    }
+
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+
+    setLoadingPreview(voiceId);
+
+    fetch(`/api/tts/preview?voice=${encodeURIComponent(voiceId)}&lang=${currentBook?.language || 'vi'}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          try {
+            const errData = await res.json();
+            throw new Error(errData.error || `HTTP ${res.status}`);
+          } catch {
+            throw new Error(`Failed to generate voice preview (HTTP ${res.status})`);
+          }
+        }
+        return res.blob();
+      })
+      .then((blob) => {
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        previewAudioRef.current = audio;
+
+        audio.onplaying = () => {
+          setLoadingPreview(null);
+          setPreviewingVoice(voiceId);
+        };
+
+        audio.onended = () => {
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        };
+
+        audio.onerror = () => {
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+          toast.add({
+            title: 'Error',
+            description: 'Failed to play the audio stream. Please try again.',
+            type: 'error',
+          });
+        };
+
+        audio.play().catch((err) => {
+          console.error('Failed to play preview:', err);
+          setPreviewingVoice(null);
+          setLoadingPreview(null);
+          previewAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        });
+      })
+      .catch((err) => {
+        console.error('Failed to load voice preview:', err);
+        setPreviewingVoice(null);
+        setLoadingPreview(null);
+        previewAudioRef.current = null;
+        toast.add({
+          title: 'TTS Provider Error',
+          description: err.message || 'Failed to play voice preview. Please check your network or TTS configuration.',
+          type: 'error',
+        });
+      });
+  };
 
   // 2. Fetch pages if a book is selected
   // Poll pages query every 3 seconds if any pages are in PROCESSING state
@@ -1227,7 +1349,7 @@ function ScanContent() {
                                           size="xs"
                                           variant="outline"
                                           className="h-7 text-[11px] text-primary hover:bg-primary/5"
-                                          onClick={() => handleGenerateAudio(chapter._id)}
+                                          onClick={() => setTtsChapterId(chapter._id)}
                                         >
                                           <Sparkles className="h-3 w-3 mr-1" /> TTS
                                         </Button>
@@ -1407,6 +1529,76 @@ function ScanContent() {
                     Save Changes
                   </>
                 )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* DIALOG 4: TTS Generation & Voice Selection */}
+      {ttsChapterId && (
+        <Dialog open={!!ttsChapterId} onOpenChange={(open) => !open && setTtsChapterId(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Headphones className="h-5 w-5 text-primary" />
+                Generate Chapter Audio
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="space-y-4 py-3">
+              <p className="text-xs text-muted-foreground">
+                Select a narrator voice for this chapter. You can listen to a short preview of the voice before generating.
+              </p>
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Narrator Voice
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    className="flex-1 text-xs bg-background border rounded-md px-3 py-2 outline-none h-9"
+                    value={selectedVoice}
+                    onChange={(e) => setSelectedVoice(e.target.value)}
+                  >
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 w-9 p-0"
+                    onClick={() => playVoicePreview(selectedVoice)}
+                    title="Preview voice"
+                  >
+                    {loadingPreview === selectedVoice ? (
+                      <Loader2 className="h-4 w-4 text-primary animate-spin" />
+                    ) : previewingVoice === selectedVoice ? (
+                      <Volume2 className="h-4 w-4 text-primary animate-pulse" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                Cancel
+              </DialogClose>
+              <Button
+                onClick={() => {
+                  if (ttsChapterId) {
+                    handleGenerateAudio(ttsChapterId, selectedVoice);
+                    setTtsChapterId(null);
+                  }
+                }}
+              >
+                Start Generation
               </Button>
             </DialogFooter>
           </DialogContent>

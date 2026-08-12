@@ -81,13 +81,6 @@ export class GeminiTTSProvider implements TTSProvider {
       const base64Data = inlineData.data;
       const pcmBuffer = Buffer.from(base64Data, 'base64');
 
-      // Swap the byte order (endianness) from big-endian (RFC L16) to little-endian (WAV PCM)
-      for (let i = 0; i < pcmBuffer.length - 1; i += 2) {
-        const temp = pcmBuffer[i];
-        pcmBuffer[i] = pcmBuffer[i + 1];
-        pcmBuffer[i + 1] = temp;
-      }
-
       // Prepend standard 44-byte WAV header (24000Hz, 16-bit, mono PCM)
       const wavHeader = Buffer.alloc(44);
 

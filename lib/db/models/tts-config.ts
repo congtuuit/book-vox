@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 
 export interface ITTSConfigDocument extends Document {
-  userId: mongoose.Types.ObjectId;
+  userId: string;
   provider: 'openai' | 'gemini';
   ttsModel: string;
   apiKey: string;
@@ -12,8 +12,7 @@ export interface ITTSConfigDocument extends Document {
 const TTSConfigSchema = new Schema<ITTSConfigDocument>(
   {
     userId: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
+      type: String,
       required: true,
       unique: true,
       index: true,

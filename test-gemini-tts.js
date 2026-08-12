@@ -27,7 +27,7 @@ loadEnv();
 
 async function runTest() {
   // Use configured env parameters or fallback
-  const apiKey = process.env.TTS_API_KEY || 'AIzaSyAj-TuCT0-rwmJ0EQgSuToD_mpf2836fO4';
+  const apiKey = process.env.TTS_API_KEY;
   const model = process.env.TTS_MODEL || 'gemini-2.5-flash-preview-tts';
   const voice = 'Kore';
   const text = 'Xin chào, đây là bài kiểm tra thử nghiệm giọng đọc tự nhiên của Gemini TTS trên ứng dụng BookVox.';
@@ -90,14 +90,6 @@ async function runTest() {
     const base64Data = inlineData.data;
     const pcmBuffer = Buffer.from(base64Data, 'base64');
     console.log(`Raw PCM bytes count: ${pcmBuffer.length} bytes.`);
-
-    // Swap endianness: big-endian L16 to little-endian PCM
-    console.log('Converting big-endian PCM to little-endian WAV format...');
-    for (let i = 0; i < pcmBuffer.length - 1; i += 2) {
-      const temp = pcmBuffer[i];
-      pcmBuffer[i] = pcmBuffer[i + 1];
-      pcmBuffer[i + 1] = temp;
-    }
 
     // Wrap with WAV header
     const wavHeader = Buffer.alloc(44);
